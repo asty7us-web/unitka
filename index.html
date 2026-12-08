@@ -1352,21 +1352,26 @@ const hide=()=>{if(!ind)return;ind.classList.add('go','out');ind.classList.remov
 const busyEl=(t,stop)=>{for(let e=t;e&&e!==document.body&&e!==stop&&e.nodeType===1;e=e.parentElement){const c=getComputedStyle(e);if(c.position==='fixed')return true;
   if(e.scrollTop>0&&e.scrollHeight>e.clientHeight+1&&/auto|scroll/.test(c.overflowY))return true}return false};
 const full=()=>{try{sessionStorage.setItem('svc.ptr','1')}catch(e){}R.classList.add('svc-ptrout');setTimeout(()=>location.reload(),180);return new Promise(()=>{})};
-document.addEventListener('touchstart',e=>{g=null;if(busy||e.touches.length!==1||document.getElementById('ptr'))return;const t=e.target;
+/* 09.12 Андрей «очень долго грузится и не пропадает» («Реклама», там же поправлено): экран перерисовался под пальцем — конец касания до страницы
+   не доходил, кружок оставался навсегда. Теперь касание слушаем и на самом элементе под пальцем, а забытый кружок прячем при следующем касании */
+let tl=null;const unT=()=>{if(tl){tl.removeEventListener('touchmove',onMv,{passive:false});tl.removeEventListener('touchend',end);tl.removeEventListener('touchcancel',end);tl=null}};
+document.addEventListener('touchstart',e=>{const g0=g;g=null;unT();if(!busy&&ind&&(g0&&g0.on||ind.classList.contains('rdy')||ind.style.opacity&&ind.style.opacity!=='0'))hide();if(busy||e.touches.length!==1||document.getElementById('ptr'))return;const t=e.target;
   if(!t||!t.closest||t.closest('input,textarea,select,canvas,[contenteditable],.svc,.svt,.slider'))return;
   const p=e.touches[0],pane=window.svcPtrPane?t.closest(window.svcPtrPane):null;   // окно страницы со своей прокруткой, где тоже можно тянуть (карточка Юнитки)
-  if(pane){if(pane.scrollTop>0||busyEl(t,pane))return;g={x:p.clientX,y:p.clientY,top:Math.max(0,pane.getBoundingClientRect().top),on:false,d:0,pane};tgt=pane;return}
+  if(pane){if(pane.scrollTop>0||busyEl(t,pane))return;g={x:p.clientX,y:p.clientY,top:Math.max(0,pane.getBoundingClientRect().top),on:false,d:0,pane};tgt=pane;lis(t);return}
   if(busyEl(t))return;
   const se=document.scrollingElement||R;if(Math.max(scrollY||0,se.scrollTop||0)>0||getComputedStyle(document.body).overflow==='hidden')return;
   const h=document.querySelector('.svc-hdr'),hb=h?h.getBoundingClientRect().bottom:0;
-  g={x:p.clientX,y:p.clientY,top:Math.max(0,hb),on:false,d:0};tgt=document.querySelector('body>main')},{passive:true});
-document.addEventListener('touchmove',e=>{if(!g)return;const p=e.touches[0];if(!p||e.touches.length!==1){if(g.on)hide();g=null;return}const dx=p.clientX-g.x,dy=p.clientY-g.y;
+  g={x:p.clientX,y:p.clientY,top:Math.max(0,hb),on:false,d:0};tgt=document.querySelector('body>main');lis(t)},{passive:true});
+function lis(t){tl=t;t.addEventListener('touchmove',onMv,{passive:false});t.addEventListener('touchend',end,{passive:true});t.addEventListener('touchcancel',end,{passive:true})}
+function onMv(e){if(e.__ptr)return;e.__ptr=1;if(!g)return;const p=e.touches[0];if(!p||e.touches.length!==1){if(g.on)hide();g=null;return}const dx=p.clientX-g.x,dy=p.clientY-g.y;
   if(!g.on){if(!dx&&!dy)return;if(dy<=0||Math.abs(dx)>=dy||!e.cancelable||(g.pane?g.pane.scrollTop:scrollY||0)>0){g=null;return}g.on=true;mk();ind.classList.remove('go')}
-  if(dy<=0){hide();g=null;return}e.preventDefault();g.d=Math.min(MAX,dy*.55);put(g.d,g.top)},{passive:false});
-const end=e=>{const z=g;g=null;if(!z||!z.on)return;if(e.type!=='touchend'||z.d<TH){hide();return}
+  if(dy<=0){hide();g=null;return}e.preventDefault();g.d=Math.min(MAX,dy*.55);put(g.d,g.top)}
+document.addEventListener('touchmove',onMv,{passive:false});
+function end(e){if(e.__ptr)return;e.__ptr=1;unT();const z=g;g=null;if(!z||!z.on)return;if(e.type!=='touchend'||z.d<TH){hide();return}
   busy=true;ind.classList.add('go','spin');ind.classList.remove('rdy');ind.style.setProperty('--py','8px');ind.style.opacity='1';TK.forEach(t=>t.classList.add('on'));mv(56,true);
   const t0=Date.now();let pr;try{pr=Promise.resolve(typeof window.svcRefresh==='function'?window.svcRefresh():full())}catch(x){pr=Promise.resolve()}
-  const fin=()=>setTimeout(()=>{busy=false;hide()},Math.max(0,600-(Date.now()-t0)));Promise.race([pr,new Promise(r=>setTimeout(r,30000))]).then(fin,fin)};
+  const fin=()=>setTimeout(()=>{busy=false;hide()},Math.max(0,600-(Date.now()-t0)));Promise.race([pr,new Promise(r=>setTimeout(r,30000))]).then(fin,fin)}
 document.addEventListener('touchend',end,{passive:true});document.addEventListener('touchcancel',end,{passive:true});
 window.svcReload=full})();
 /* 03.12 Андрей «единый механизм везде, как в рекламе, этих всплывает»: сообщение внизу (#toast, #snk) — нажал или смахнул вбок/вниз, и оно ушло,
