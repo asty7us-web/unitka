@@ -739,9 +739,6 @@ html.svc-ptrin body>main{animation:svc-ptrin .4s cubic-bezier(.32,.72,0,1) both}
 @media (prefers-reduced-motion:reduce){.svc-ptr,.svc-ptr svg{transition:none!important;animation:none!important}html.svc-ptrin body>main{animation:none}}
 /* 03.12 Андрей «единый механизм везде, как в рекламе, этих всплывает»: всплывающие сообщения внизу убираются нажатием и смахиванием */
 #toast,#snk,.snk,.toast{touch-action:none}
-/* 15.12 Андрей (кадр «Поиск» в «Рекламе», клавиатура закрыла строку и список): «Чтобы не уходило ниже клавы» — пока открыта клавиатура,
-   слой листов (.shw) занимает только видимую часть экрана над ней (JS ниже ставит svc-kb), лист садится на клавиатуру и не выше этой части */
-.shw.svc-kb .sheet{max-height:calc(100% - 8px)!important;min-height:0!important}
 /*/SVC:CSS*/
 nav.tabs button{border:0;background:transparent;padding:8px 12px;border-radius:9px;color:var(--ink-2);font-weight:600;display:flex;align-items:center;gap:6px}
 nav.tabs button[aria-current="page"]{background:var(--accent-wash);color:var(--accent)}
@@ -1416,12 +1413,6 @@ const end=e=>{const q=z;z=null;if(!q||!q.on)return;if(e.cancelable)e.preventDefa
     q.o.style.background=`rgba(${q.c},0)`;setTimeout(()=>{shut(q.o);if(q.o.id!=='zoom')rst(q.o)},220)}
   else{q.el.style.transition=tr;q.o.style.transition=bg;q.el.style.transform='';q.o.style.background='';setTimeout(()=>rst(q.o),240)}};
 document.addEventListener('touchend',end,{passive:false,capture:true});document.addEventListener('touchcancel',end,{passive:false,capture:true})})();
-(()=>{   // 15.12 листы над клавиатурой (servisy\svc.py — править там)
-const v=window.visualViewport;if(!v)return;let on=false;
-const f=()=>{const kb=innerHeight-v.height-v.offsetTop,k=kb>120&&Math.abs((v.scale||1)-1)<.02;if(!k&&!on)return;   // клавиатура, а не увеличение пальцами
-  document.querySelectorAll('.shw').forEach(w=>{if(k){w.classList.add('svc-kb');w.style.top=Math.max(0,v.offsetTop)+'px';w.style.bottom='auto';w.style.height=v.height+'px'}
-    else{w.classList.remove('svc-kb');w.style.top=w.style.bottom=w.style.height=''}});on=k};
-v.addEventListener('resize',f);v.addEventListener('scroll',f)})();
 /*/SVC:JS*/</script>
 
 <main>
@@ -2604,6 +2595,7 @@ function render() {
       <div class="kpi"><b class="${tone(r.roi, tr)}">${pct(r.roi, 0)}</b><span>ROI · цель ${NF0.format(tr * 100)}%</span></div>
       <div class="kpi"><b>${rub(r.payout)}</b><span>перечислит ${m.short}</span></div>
     </div>
+    <div id="cenaBox">${cenaHtml(r.P)}</div>
     <div><div class="h">Куда уходит цена <span>${rub(r.P)}</span></div>${stackHTML(r)}</div>
     <div><div class="h">Цены</div><div class="rows">
       ${priceLine("Безубыточность", be)}
@@ -2674,6 +2666,70 @@ function render() {
   $('[data-out="logi"]').textContent = rub(r.logi);
 }
 $("#mini").addEventListener("click", () => $("#res").scrollIntoView({ behavior: "smooth", block: "start" }));
+/* ═════════ «Поставить цену» на площадке (Бондарев 22.12 в «К1»: «когда в юнитке смотришь сколько будет заработок, чтобы нажать на кнопку
+   и он менял цену новую через сервис, после обновлял сам мин цены; если сильное снижение — чтобы с карантина сразу снимал»).
+   Цена продажи расчёта → компьютер (Код\unitka\cena_storozh.py, \Claude\unitka-cena) → сторож «Рекламы» ставит её по правилу
+   (вверх — ценой до скидки, вниз — скидкой), шагами, выводит из карантина (Каб 1), двигает нижнюю цену автоакций (Каб 1).
+   Отдельный пароль на цены (файл cena.enc.json): общий пароль сервисов есть у бухгалтеров. Пока только ВБ. ═════════ */
+const cenaKab = ip => (!ip ? "" : /топал/i.test(ip) ? "Каб 1" : /мамаев/i.test(ip) ? "Каб 2" : ip);
+function cenaRow() {
+  const tr = S.tar; if (!tr || tr.mp !== "wb" || !FACT || !FACT.mp.wb || canon(tr.a) !== canon(S.name || "")) return null;
+  const k = canon(tr.a), L = (FACT.mp.wb.rows || []).filter(r => canon(r.a) === k && r.nm);
+  return (tr.ip != null ? L.find(r => (r.ip || "") === tr.ip) : null) || (L.length === 1 ? L[0] : null);
+}
+function cenaHtml(P) {
+  const row = cenaRow(); if (!row) return "";
+  const st = (window.CENA_ST || {})[row.nm] || {}, now = num(row.now), tg = Math.round(P), kb = cenaKab(row.ip);
+  if (st.st === "wait") return `<div class="live" data-cena><svg class="ring" viewBox="0 0 26 26" aria-hidden="true"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg>
+    <span class="lt"><b>Ставлю ${rub(st.tg)} на ВБ…</b><span class="st" data-cenast>${esc(st.msg || "")}</span></span></div>`;
+  if (st.st === "ok") return `<div class="live ok" data-cena><span class="chk" aria-hidden="true">✓</span><span class="lt"><b>Цена ${rub(st.tg)} на ВБ стоит</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>OK</button></div>`;
+  if (st.st === "err") return `<div class="live bad" data-cena><span class="bang" aria-hidden="true">!</span><span class="lt"><b>Цену не поставил</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>Понятно</button></div>`;
+  if (!(tg > 0)) return "";
+  if (now && Math.abs(now - tg) < 1) return `<div class="live" data-cena><span class="lt"><b>На ВБ сейчас ${rub(now)}</b><span class="st">Цена продажи в расчёте такая же — менять нечего</span></span></div>`;
+  return `<div class="live" data-cena><span class="lt"><b>Поставить ${rub(tg)} на ВБ${kb ? " · " + esc(kb) : ""}</b><span class="st">Сейчас ${now ? rub(now) : "—"}. Компьютер поменяет цену в кабинете, обновит нижнюю цену для автоакций и снимет карантин${kb === "Каб 2" ? " (в Каб 2 карантин — вручную)" : ""}</span></span><button class="go" data-cenago>Поставить</button></div>`;
+}
+function cenaPaint() { const b = $("#cenaBox"); if (b) b.innerHTML = cenaHtml(calc(S).P); }
+function cenaMsg(nm, m) { const s = (window.CENA_ST || {})[nm]; if (!s || s.st !== "wait") return; s.msg = m; const el = $("#cenaBox [data-cenast]"); if (el) el.textContent = m; }
+async function cenaKlyuch() {
+  const k = LS.get("cena", null), e = await (await fetch("cena.enc.json?t=" + Date.now(), { cache: "no-store" })).json();
+  if (k && k.id === e.id) return k;
+  const pass = (prompt("Пароль на смену цен (не общий пароль сервисов):") || "").trim(); if (!pass) return null;
+  try {
+    const key = await deriveKey(pass, e.salt, e.iter), u = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64u8(e.iv) }, key, b64u8(e.ct))));
+    u.id = e.id; LS.set("cena", u); return u;
+  } catch (er) { toast("Пароль не подошёл"); return null; }
+}
+async function cenaGo() {
+  const row = cenaRow(); if (!row) return;
+  const nm = row.nm, tg = Math.round(calc(S).P), now = num(row.now), kb = cenaKab(row.ip);
+  window.CENA_ST = window.CENA_ST || {}; if ((window.CENA_ST[nm] || {}).st === "wait") return;
+  let u; try { u = await cenaKlyuch(); } catch (e) { toast("Нет связи — проверьте интернет"); return; }
+  if (!u) return;
+  if (!confirm(`Поставить на ВБ${kb ? " (" + kb + ")" : ""} «${row.a}»:\nбыло ${now ? rub(now) : "—"} → станет ${rub(tg)}?`)) return;
+  const id = Math.random().toString(36).slice(2, 12), t0 = Date.now();
+  window.CENA_ST[nm] = { st: "wait", tg, msg: "Отправляю команду компьютеру" }; cenaPaint();
+  let done = false, es = null, poll = null;
+  const stop = () => { done = true; try { es && es.close(); } catch (e) {} clearInterval(poll); clearTimeout(slow); clearTimeout(dead); };
+  const fin = (st, msg) => { stop(); window.CENA_ST[nm] = { st, tg, msg }; cenaPaint(); try { navigator.vibrate && navigator.vibrate(st === "ok" ? [10, 60, 10] : [30, 80, 30]); } catch (e) {} };
+  const got = m => { if (done || !m || m.id !== id) return; if (m.st === "work") { cenaMsg(nm, m.msg || "Компьютер взял команду"); return; } fin(m.st === "done" ? "ok" : "err", m.msg || ""); };
+  const take = raw => { try { const x = JSON.parse(raw); if (x.event === "message") got(JSON.parse(x.message)); } catch (e) {} };
+  const since = Math.floor(t0 / 1000) - 5, R = "https://ntfy.sh/" + u.res;
+  try { es = new EventSource(R + "/sse?since=" + since); es.onmessage = e => take(e.data); es.onerror = () => { if (es.readyState === 2 && !poll && !done) startPoll(); }; } catch (e) { startPoll(); }
+  function startPoll() { poll = setInterval(() => fetch(R + "/json?poll=1&since=" + since).then(r => r.text()).then(t => t.split("\n").filter(Boolean).forEach(take)).catch(() => {}), 5000); }
+  const slow = setTimeout(() => cenaMsg(nm, "Жду компьютер — он заглядывает в команды раз в минуту"), 15000);
+  const dead = setTimeout(() => { if (!done) fin("err", "Компьютер не ответил за 16 минут. Цена могла встать — проверьте в кабинете, повторно не нажимайте"); }, 16 * 60000);
+  const cmd = { k: "cena", id, ts: Date.now(), mp: "wb", ip: row.ip || "", a: row.a, nm, target: tg, was: now || null };
+  const iv = crypto.getRandomValues(new Uint8Array(12)), key = await crypto.subtle.importKey("raw", b64u8(u.key), "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(cmd))));
+  const b64 = a => { let s = ""; a.forEach(x => s += String.fromCharCode(x)); return btoa(s); };
+  fetch("https://ntfy.sh/" + u.cmd, { method: "POST", body: b64(iv) + "." + b64(ct) })
+    .then(r => { if (!r.ok) throw 0; cenaMsg(nm, "Команда ушла — компьютер возьмёт её в течение минуты"); })
+    .catch(() => { if (!done) fin("err", "Нет связи — проверьте интернет и нажмите ещё раз"); });
+}
+$("#res").addEventListener("click", e => {
+  if (e.target.closest("[data-cenago]")) cenaGo();
+  else if (e.target.closest("[data-cenaok]")) { const row = cenaRow(); if (row && window.CENA_ST) delete window.CENA_ST[row.nm]; cenaPaint(); }
+});
 
 /* ═════════ кнопки расчёта ═════════ */
 function encodeState(s) {
@@ -3371,7 +3427,7 @@ function emptyToState(mp, row) {
   s.drr = drrMp(mp);                                     // ДРР Ozon по умолчанию 20% (Андрей 26.10)
   if (num(row.now) > 0) s.price0 = r2(num(row.now));
   // комиссия, логистика, возврат и выкуп — тариф схемы по умолчанию для этого товара (shemy.py), если он есть
-  s.tar = { mp, a: row.a, fact: false, t: row.t || null, m: FACT && FACT.mp[mp] ? FACT.mp[mp].tq || null : null };
+  s.tar = { mp, a: row.a, ip: row.ip || "", nm: row.nm || null, fact: false, t: row.t || null, m: FACT && FACT.mp[mp] ? FACT.mp[mp].tq || null : null };
   const f = s.fees[mp], v = tarVals(mp, f.scheme, row.t, s.tar.m);
   if (v) Object.assign(f, v);
   if (sppNow(row)) f.spp = Math.round(sppNow(row) * 1e6) / 1e4;       // СПП с витрины — цена для покупателя (26.10)
@@ -3412,7 +3468,7 @@ function factToState(mp, row, x, price) {
   Object.assign(f, OZX, { comm: p4(x.cR), acq: p4(x.aR / (1 - spp)), spp: p4(spp), logi: r2(x.logi), logiPct: 0, back: 0, buyout: 100,
     stor: r2(x.stor), accept: 0, other: r2(x.loyal + x.resid), otherPct: 0, soinv: 0, scheme: "fact" });
   // схема «По панели»: факт как продавали; тарифы схем этого товара (shemy.py) — для переключателя схемы
-  s.tar = { mp, a: row.a, fact: true, src: x.src || "", t: row.t || null };
+  s.tar = { mp, a: row.a, ip: row.ip || "", nm: row.nm || null, fact: true, src: x.src || "", t: row.t || null };
   s.auto = { [mp + "|fact"]: pickSch(f) };
   return s;
 }
