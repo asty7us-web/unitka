@@ -3036,6 +3036,18 @@ $("#importFile").addEventListener("change", async e => {
 
 /* ═════════ сводка: цены сейчас + факт панелей ═════════ */
 let FACT = null, FSEL = null, FQ = "", FSORT = LS.get("sumSort2", "sales"), SUMF = LS.get("sumMp", "all"), FADS = "pct", FPRICE = null, SHOWALL = false, SUMP = LS.get("sumPer", "month");
+/* товары из отчёта бота (Бондарев 22.12: «просто открывается юнитка… сделать, чтобы было видно, по каким товарам ты написал»):
+   ссылка …/unitka/#t=ozon:<артикул>&t=wb:<артикул> — «Сводка» показывает только их; один товар — сразу его карточка */
+let FLIST = null, FLONE = false;
+function takeList(q) {
+  const t = q.getAll("t").map(s => { const i = s.indexOf(":"); return i > 0 ? { mp: s.slice(0, i), a: s.slice(i + 1) } : null; })
+    .filter(x => x && ["wb", "ozon", "ym"].includes(x.mp) && x.a);
+  if (!t.length) return false;
+  FLIST = t; FLONE = true; FQ = ""; FSEL = null; FPRICE = null; TAB = "sum";
+  const i = $("#fq"); if (i) { i.value = ""; $("#fqClear").classList.add("hidden"); }
+  return true;
+}
+const inList = (mp, r) => FLIST.some(x => x.mp === mp && canon(x.a) === canon(r.a));
 const b64u8 = s => {   // встроенный fromBase64, иначе простой цикл: Uint8Array.from с функцией на каждый знак в разы медленнее (28.10)
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
   const b = atob(s), n = b.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = b.charCodeAt(i); return u;
@@ -3185,12 +3197,13 @@ function panelKpi(pr, k, t, lbl) {
 }
 let FFIND = { w: [], kb: null, of: 0 };
 function sumItems() {
-  const out = [], mps = ["wb", "ozon", "ym"].filter(mp => (SUMF === "all" || SUMF === mp) && FACT && FACT.mp[mp]);
+  const out = [], mps = ["wb", "ozon", "ym"].filter(mp => (FLIST || SUMF === "all" || SUMF === mp) && FACT && FACT.mp[mp]);
   const rows = mps.flatMap(mp => FACT.mp[mp].rows);
   FFIND = Object.assign(qFind(FQ, rows), { of: rows.length });
   const words = FFIND.w;
   for (const mp of mps) {
     for (const r of FACT.mp[mp].rows) {
+      if (FLIST && !inList(mp, r)) continue;
       if (words.length && !hitRow(words, r)) continue;
       const x = unit(r, mp), now = num(r.now) || null, n = x && now ? at(x, now, FADS) : null, pr = perRow(mp, r);
       out.push({ mp, r, x, now, n, pr, pm: panelM(pr), key: mp + "|" + (r.ip || "") + "|" + r.a });
@@ -3221,12 +3234,15 @@ function renderPer() {
 function renderFact(keepDetail) {
   if (!FACT) return;
   if (SUMP !== "month" && !["wb", "ozon", "ym"].some(k => FACT.mp[k] && FACT.mp[k].per && FACT.mp[k].per[SUMP])) SUMP = "month";
-  $$("#sumMp button").forEach(b => b.setAttribute("aria-pressed", b.dataset.sf === SUMF));
-  $("#sumMp").classList.toggle("one", SUMF !== "all");
+  $$("#sumMp button").forEach(b => b.setAttribute("aria-pressed", b.dataset.sf === (FLIST ? "all" : SUMF)));
+  $("#sumMp").classList.toggle("one", !FLIST && SUMF !== "all");
   $("#fsort").value = FSORT;
   renderPer();
   const items = sumItems(), t = num(S.target) / 100 || 0.1;
-  $("#fqn").innerHTML = findLine(FFIND.kb, items.length, FFIND.of, !!FQ);
+  if (FLIST) {
+    const net = FLIST.filter(x => !items.some(o => o.mp === x.mp && canon(o.r.a) === canon(x.a)));
+    $("#fqn").innerHTML = `<span class="fl">Товары из отчёта: ${items.length}${net.length ? ` · нет в «Юнитке»: ${net.map(x => esc(x.a)).join(", ")}` : ""}</span> <button class="btn sm" id="flOff">Показать все товары</button>`;
+  } else $("#fqn").innerHTML = findLine(FFIND.kb, items.length, FFIND.of, !!FQ);
   const sold = items.filter(o => o.x), rest = items.filter(o => !o.x);
   const withP = sold.filter(o => o.pm.m != null);
   const S1 = withP.reduce((a, o) => a + num(o.pr.sales), 0), P1 = withP.reduce((a, o) => a + num(o.pr.profit), 0);
@@ -3245,7 +3261,7 @@ function renderFact(keepDetail) {
   $("#factList").innerHTML = `
     <div class="lhead"><span>Товар · наша цена до СПП</span><span>По юнитке<small>при нашей цене</small></span><span>По панели<small>${esc(PER[SUMP])}</small></span><span>ДРР<small>панель</small></span></div>
     <div class="list">${sold.map(row).join("") || '<div class="empty">Ничего не нашлось' + (FQ ? " — проверьте написание или выберите «Все»" : "") + "</div>"}
-      ${rest.length ? (SHOWALL || FQ ? rest.map(row).join("") : `<button class="more" id="showAll">Ещё ${rest.length} без продаж — показать</button>`) : ""}</div>
+      ${rest.length ? (SHOWALL || FQ || FLIST ? rest.map(row).join("") : `<button class="more" id="showAll">Ещё ${rest.length} без продаж — показать</button>`) : ""}</div>
     <div class="note" style="padding:10px 14px"><b>Наша до СПП</b> — наша цена продажи сейчас, до скидки площадки: WB — со скидкой продавца, Ozon и ЯМ — цена в кабинете.
       <b>По юнитке</b> — маржа при нашей цене: расходы на 1 шт из панели за месяц (комиссия, эквайринг, налог и реклама — в % от цены, логистика, ФФ, хранение и себестоимость — в рублях).
       Продано в месяце меньше 3 шт — расходы берутся вместе с прошлыми месяцами (до полугода), под товаром написано, за какие.
@@ -3255,18 +3271,22 @@ function renderFact(keepDetail) {
         <span><b>Расширение для компьютера</b> — прибыль и маржа прямо на карточке WB и Ozon (Chrome, Яндекс Браузер, Opera).</span>
         <a class="btn sm" href="unitka-ext.zip" download data-ext-dl>Скачать</a><button class="btn sm pri" data-ext-how>Как поставить</button></div></div>`;
   if (keepDetail) return;
+  let openOne = false;
+  if (FLONE && FLIST && items.length) { FLONE = false; FSEL = (sold[0] || items[0]).key; FPRICE = null; markSel(); openOne = items.length === 1 && isPhone(); }
   if (!isPhone() && (!FSEL || !items.some(o => o.key === FSEL))) { FSEL = sold.length ? sold[0].key : null; FPRICE = null; markSel(); }
   renderDetail();
   restoreView("sum");
+  if (openOne) { $("#detailWrap").classList.add("open"); $("#detailWrap").scrollTop = 0; navPush("d"); }
 }
 function showFact() {
   $("#factLoading").classList.add("hidden"); $("#factLock").classList.add("hidden"); $("#factBox").classList.remove("hidden");
   try { renderFact(); } catch (e) { $("#factList").innerHTML = `<div class="empty">Не получилось показать список: ${esc(e.message)}. Пришлите, пожалуйста, скриншот.</div>`; }
 }
 function markSel() { $$("#factList .item").forEach(b => b.classList.toggle("sel", b.dataset.key === FSEL)); }
-$("#fq").addEventListener("input", e => { FQ = e.target.value.trim(); $("#fqClear").classList.toggle("hidden", !FQ); renderFact(); });
+$("#fqn").addEventListener("click", e => { if (e.target.id === "flOff") { FLIST = null; FLONE = false; renderFact(); } });
+$("#fq").addEventListener("input", e => { FLIST = null; FQ = e.target.value.trim(); $("#fqClear").classList.toggle("hidden", !FQ); renderFact(); });
 $("#fqClear").onclick = () => { $("#fq").value = ""; FQ = ""; $("#fqClear").classList.add("hidden"); renderFact(); $("#fq").focus(); };
-$("#sumMp").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { SUMF = b.dataset.sf; LS.set("sumMp", SUMF); keepScroll(renderFact); } });
+$("#sumMp").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { FLIST = null; SUMF = b.dataset.sf; LS.set("sumMp", SUMF); keepScroll(renderFact); } });
 $("#sumPer").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.classList.contains("soon")) { toast(W2_TIP); return; }
@@ -4140,7 +4160,8 @@ function setHdr() { document.documentElement.style.setProperty("--hdr", $("heade
   if (h.get("c")) { try { S = fixState(decodeState(h.get("c"))); delete S.id; saveDraft(); TAB = "calc"; } catch (e) { toast("Ссылка на расчёт повреждена"); } }
   if (h.get("z")) { TAB = "calc"; unpackZ(h.get("z")).then(st => { S = fixState(st); delete S.id; saveDraft(); writeForm(); render(); }).catch(() => toast("Ссылка на расчёт повреждена")); }
   takeView();                                                           // после «потянуть — обновить» — туда же, где был
-  if (h.get("spp")) { SPPHASH = h.get("spp"); TAB = "spp"; }           // из «Конкурентов»: #spp=ozon:<артикул> — СПП этого товара
+  if (h.get("spp")) { SPPHASH = h.get("spp"); TAB = "spp"; }
+  takeList(h);                                                          // из отчёта бота: #t=mp:<артикул>&t=… — только эти товары           // из «Конкурентов»: #spp=ozon:<артикул> — СПП этого товара
   /* #mine=… — готовый набор «Моих расчётов» (Андрей 01.11: «создай по каждому, остальное очистить»): с подтверждением заменяет весь список */
   if (h.get("mine")) { TAB = "saved"; unpackZ(h.get("mine")).then(list => {
     if (!Array.isArray(list) || !list.length) throw 0;
@@ -4153,8 +4174,9 @@ function setHdr() { document.documentElement.style.setProperty("--hdr", $("heade
   addEventListener("hashchange", () => {                               // ссылку открыли во вкладке, где Юнитка уже открыта
     const q = new URLSearchParams(location.hash.slice(1)), a = q.get("add"), s = q.get("s");
     if (a || s) { history.replaceState(null, "", location.pathname + location.search); a ? inLink(a) : inShort(s); }
+    else if (takeList(q)) { history.replaceState(null, "", location.pathname + location.search); setTab("sum"); renderFact(); }
   });
-  if (h.get("k") || h.get("c") || h.get("z") || h.get("spp") || h.get("mine") || h.get("add") || h.get("s")) history.replaceState(null, "", location.pathname + location.search);
+  if (h.get("k") || h.get("c") || h.get("z") || h.get("spp") || h.get("mine") || h.get("add") || h.get("s") || h.get("t")) history.replaceState(null, "", location.pathname + location.search);
   if (isPhone()) $$("details.sec").forEach(d => { if (!["price", "cost", "mp"].includes(d.dataset.sec)) d.open = false; });
   writeForm(); render(); setTab(["sum", "calc", "spp", "saved"].includes(TAB) ? TAB : "sum");
   if (location.hash === "#ext") extOpen();
