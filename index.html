@@ -2712,7 +2712,7 @@ function akWhat(mp, a, P) {                       // что будет с акц
     const mx = num(a.emax), bm = num(a.bmax);
     return { t: `буст ${NF1.format(num(a.boost))}%` + (mx && bm && num(a.boost) < bm ? ` · ${NF0.format(bm)}% при цене до ${rub(mx)}` : ""), c: "", v: mx && p > mx ? Math.floor(mx) : null };
   }
-  if (!plan) return { t: "", c: "" };
+  if (!plan || !(p > 0)) return { t: "", c: "" };
   if (mp === "wb") {
     if (a.uch) return p <= plan ? { t: `при ${rub(p)} остаёмся`, c: "ok" } : { t: `при ${rub(p)} выйдет — выше плановой на ${rub(p - plan)}`, c: "w", v: Math.floor(plan) };
     return p <= plan ? { t: `при ${rub(p)} проходит по цене`, c: "ok" } : { t: `войти — цена не выше ${rub(plan)} (−${rub(p - plan)})`, c: "", v: Math.floor(plan) };
@@ -2724,7 +2724,7 @@ function akRowHtml(mp, a, P, attr) {
   const w = akWhat(mp, a, P), today = akToday(), fut = a.s && a.s > today;
   const st = a.uch ? (num(a.ap) ? "участвует по " + rub(a.ap) : "участвует") : "не участвует";
   const meta = [fut ? "с " + akDm(a.s) + " по " + akDm(a.e) : "до " + akDm(a.e), a.avto ? "автоакция" : "", st, mp === "wb" && a.plan ? "плановая " + rub(a.plan) : ""].filter(Boolean).join(" · ");
-  return `<div class="akr${a.uch ? " uch" : ""}"><div class="akt"><b>${esc(a.name || "Акция")}</b><span>${esc(meta)}</span>${w.t ? `<span class="akv ${w.c}">${esc(w.t)}</span>` : ""}</div>${w.v ? `<button class="btn sm" data-${attr}="${w.v}">Цена ${rub(w.v)}</button>` : ""}</div>`;
+  return `<div class="akr${a.uch ? " uch" : ""}"><div class="akt"><b>${esc(a.name || "Акция")}</b><span>${esc(meta)}</span>${w.t ? `<span class="akv ${w.c}">${esc(w.t)}</span>` : ""}</div>${w.v && attr ? `<button class="btn sm" data-${attr}="${w.v}">Цена ${rub(w.v)}</button>` : ""}</div>`;
 }
 function akBlock(mp, row, P, attr) {
   if (!AKD || !row) return "";
@@ -3423,6 +3423,7 @@ function renderDetail() {
     <div class="note">На ${esc(MPS[mp].short)} этот товар не продавался последние полгода — комиссию, логистику и рекламу по факту взять не из чего.
       В «Расчёте» подставлю цену, себестоимость и ФФ из панели, остальное — по настройкам площадки.</div>
     ${now ? buyerBlock(mp, row, now, now) : ""}
+    ${akBlock(mp, row, now || 0, null)}
     <div><div class="h">Себестоимость 1 шт <span>${costOv(mp, row) > 0 ? "своя · в панели " + (row.c1 ? rub(row.c1) : "нет") : "из панели · можно поменять"}</span></div>
       <div class="slider"><span class="inp"><input id="fC" inputmode="decimal" value="${inField(costOv(mp, row) || num(row.c1))}" aria-label="Себестоимость 1 шт"><i>₽</i></span>${costOv(mp, row) > 0 ? '<button class="btn sm" id="bCostBack">Вернуть из панели</button>' : ""}</div></div>
     <button class="btn" id="bToCalc">Посчитать во вкладке «Расчёт»</button>`;
