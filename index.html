@@ -2776,6 +2776,7 @@ async function cenaKlyuch() {
     u.id = e.id; LS.set("cena", u); return u;
   } catch (er) { toast("Пароль не подошёл"); return null; }
 }
+const CENA_NH = ["https://ntfy.sh", "https://ntfy.envs.net", "https://ntfy.adminforge.de"];
 async function cenaGo() {
   const row = cenaRow(); if (!row) return;
   const nm = row.nm, tg = Math.round(calc(S).P), now = num(row.now), kb = cenaKab(row.ip);
@@ -2787,13 +2788,16 @@ async function cenaGo() {
   const id = Math.random().toString(36).slice(2, 12), t0 = Date.now();
   window.CENA_ST[nm] = { st: "wait", tg, msg: "Отправляю команду компьютеру" }; cenaPaint();
   let done = false, es = null, poll = null;
-  const stop = () => { done = true; try { es && es.close(); } catch (e) {} clearInterval(poll); clearTimeout(slow); clearTimeout(dead); };
+  const stop = () => { done = true; (es || []).forEach(x => { try { x.close(); } catch (e) {} }); clearInterval(poll); clearTimeout(slow); clearTimeout(dead); };
   const fin = (st, msg) => { stop(); window.CENA_ST[nm] = { st, tg, msg }; cenaPaint(); try { navigator.vibrate && navigator.vibrate(st === "ok" ? [10, 60, 10] : [30, 80, 30]); } catch (e) {} };
   const got = m => { if (done || !m || m.id !== id) return; if (m.st === "work") { cenaMsg(nm, m.msg || "Компьютер взял команду"); return; } fin(m.st === "done" ? "ok" : "err", m.msg || ""); };
   const take = raw => { try { const x = JSON.parse(raw); if (x.event === "message") got(JSON.parse(x.message)); } catch (e) {} };
-  const since = Math.floor(t0 / 1000) - 5, R = "https://ntfy.sh/" + u.res;
-  try { es = new EventSource(R + "/sse?since=" + since); es.onmessage = e => take(e.data); es.onerror = () => { if (es.readyState === 2 && !poll && !done) startPoll(); }; } catch (e) { startPoll(); }
-  function startPoll() { poll = setInterval(() => fetch(R + "/json?poll=1&since=" + since).then(r => r.text()).then(t => t.split("\n").filter(Boolean).forEach(take)).catch(() => {}), 5000); }
+  /* 25.12 (Бондарев «не ставится цена через сервис»): ntfy.sh с его телефона не открывался — команда и ответ идут сразу через три сервера,
+     как в «Рекламе» (NH в e_sheets.js = HOSTS в cena_storozh.py), хватает любого; повторный ответ с другого сервера отсекает done */
+  const since = Math.floor(t0 / 1000) - 5, NH = CENA_NH;
+  es = [];
+  NH.forEach(h => { try { const s = new EventSource(h + "/" + u.res + "/sse?since=" + since); s.onmessage = e => take(e.data); s.onerror = () => {}; es.push(s); } catch (e) {} });
+  poll = setInterval(() => NH.forEach(h => fetch(h + "/" + u.res + "/json?poll=1&since=" + since).then(r => r.text()).then(t => t.split("\n").filter(Boolean).forEach(take)).catch(() => {})), 8000);
   const slow = setTimeout(() => cenaMsg(nm, "Жду компьютер — он заглядывает в команды раз в минуту"), 15000);
   const dead = setTimeout(() => { if (!done) fin("err", "Компьютер не ответил за 16 минут. Цена могла встать — проверьте в кабинете, повторно не нажимайте"); }, 16 * 60000);
   const cmd = { k: "cena", id, ts: Date.now(), mp: "wb", ip: row.ip || "", a: row.a, nm, target: tg, was: now || null };
@@ -2802,9 +2806,9 @@ async function cenaGo() {
   const iv = crypto.getRandomValues(new Uint8Array(12)), key = await crypto.subtle.importKey("raw", b64u8(u.key), "AES-GCM", false, ["encrypt"]);
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(cmd))));
   const b64 = a => { let s = ""; a.forEach(x => s += String.fromCharCode(x)); return btoa(s); };
-  fetch("https://ntfy.sh/" + u.cmd, { method: "POST", body: b64(iv) + "." + b64(ct) })
-    .then(r => { if (!r.ok) throw 0; cenaMsg(nm, "Команда ушла — компьютер возьмёт её в течение минуты"); })
-    .catch(() => { if (!done) fin("err", "Нет связи — проверьте интернет и нажмите ещё раз"); });
+  const body = b64(iv) + "." + b64(ct);
+  Promise.all(NH.map(h => fetch(h + "/" + u.cmd, { method: "POST", body }).then(r => r.ok, () => false)))
+    .then(ok => { if (done) return; if (ok.some(Boolean)) cenaMsg(nm, "Команда ушла — компьютер возьмёт её в течение минуты"); else fin("err", "Нет связи — проверьте интернет и нажмите ещё раз"); });
 }
 $("#res").addEventListener("click", e => {
   const aks = e.target.closest("[data-aksale]");
