@@ -863,6 +863,17 @@ table.t th:first-child,table.t td:first-child{text-align:left}
 table.t .l{text-align:left}
 table.t tr.cur td{font-weight:700;background:var(--accent-wash)}
 .tablewrap{overflow-x:auto}
+/* 27.12 «борода» цен: 5 строк, остальное по кнопке; полоска прибыли; кнопка «Конкуренты» со статусом, как в «Рекламе» */
+table.wit tr.wx{display:none} table.wit.all tr.wx{display:table-row}
+table.wit tr[data-wp]{cursor:pointer}
+table.wit td.wpb{position:relative}
+table.wit td.wpb i{position:absolute;right:4px;top:50%;height:60%;transform:translateY(-50%);border-radius:4px;background:currentColor;opacity:.16;max-width:calc(100% - 8px)}
+table.wit td.wpb span{position:relative}
+.witm{display:block;width:100%;margin-top:6px;border:0;border-radius:12px;padding:9px 12px;background:var(--accent-wash);color:var(--accent);font:inherit;font-weight:650;font-size:14px;cursor:pointer}
+.kpw{margin-top:8px}
+.kpill{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:650;font-size:14px;text-decoration:none}
+.kpill i{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;margin-left:2px}
+.kpill.g i{background:#1f9d55} .kpill.w i{background:#f5b301} .kpill.n{color:var(--ink-2)}
 table.t.big td,table.t.big th{padding:7px 5px;white-space:nowrap}
 table.t.big tbody tr{cursor:pointer}
 table.t.big tbody tr:hover td{background:var(--surface-2)}
@@ -2571,13 +2582,19 @@ function stackHTML(r) {
     <div class="legend">${leg}</div>`;
 }
 const STEPS = [-30, -20, -15, -10, -5, 0, 5, 10, 15, 20, 30];
+/* 27.12 Андрей в «К» (кадр «Расчёт» с телефона): «очень длинная борода с телефона, как-то надо более наглядно» — видно 5 строк (−10…+10%),
+   остальные (±15–30%) по кнопке «Ещё»; у прибыли — полоска (длина от самой большой по модулю, зелёная / красная); нажатие на строку ставит
+   эту цену в ползунок. Копия index.html.bak_20261227_konk */
+const STEPS_MAIN = [-10, -5, 0, 5, 10];
+let WIALL = LS.get("wiAll", 0);
 function whatIfRows(s, mp, p0, perMonth) {
-  const r0 = calc(s, mp, p0);
-  return STEPS.map(d => {
-    const r = calc(s, mp, p0 * (1 + d / 100));
+  const r0 = calc(s, mp, p0), R = STEPS.map(d => [d, calc(s, mp, p0 * (1 + d / 100))]);
+  const mx = Math.max(1, ...R.map(z => Math.abs(z[1].profit)));
+  return R.map(([d, r]) => {
     const need = r.profit > 0 && r0.profit > 0 && perMonth > 0 ? perMonth * r0.profit / r.profit : null;
-    return `<tr class="${d === 0 ? "cur" : ""}"><td>${d === 0 ? "сейчас" : (d > 0 ? "+" : MINUS) + Math.abs(d) + "%"}</td><td>${rub(r.P)}</td>` +
-      `<td class="${cls(r.profit)}">${rub(r.profit)}</td><td>${pct(r.margin)}</td><td>${need == null ? "—" : NF0.format(Math.ceil(need))}</td></tr>`;
+    const w = Math.round(Math.abs(r.profit) / mx * 100);
+    return `<tr class="press${d === 0 ? " cur" : ""}${STEPS_MAIN.includes(d) ? "" : " wx"}" data-wp="${Math.round(p0 * (1 + d / 100))}"><td>${d === 0 ? "сейчас" : (d > 0 ? "+" : MINUS) + Math.abs(d) + "%"}</td><td>${rub(r.P)}</td>` +
+      `<td class="${cls(r.profit)} wpb"><i style="width:${w}%"></i><span>${rub(r.profit)}</span></td><td>${pct(r.margin)}</td><td>${need == null ? "—" : NF0.format(Math.ceil(need))}</td></tr>`;
   }).join("");
 }
 function render() {
@@ -2629,9 +2646,10 @@ function render() {
         <span class="inp"><input id="wiP" inputmode="decimal" value="${inField(Math.round(r.P0))}"><i>₽</i></span></div>
       <div id="wiOut" class="rows" style="margin-top:8px"></div>
       <div id="wiBuy" style="margin-top:12px"></div>
-      <div class="tablewrap" style="margin-top:10px"><table class="t"><thead><tr><th>Цена</th><th>Продажа</th><th>Прибыль/шт</th><th>Маржа</th><th>Нужно шт/мес*</th></tr></thead>
+      <div class="tablewrap" style="margin-top:10px"><table class="t wit${WIALL ? " all" : ""}" id="wiTab"><thead><tr><th>Цена</th><th>Продажа</th><th>Прибыль/шт</th><th>Маржа</th><th>Нужно шт/мес*</th></tr></thead>
       <tbody>${whatIfRows(S, S.mp, r.P0, pm)}</tbody></table></div>
-      <div class="note" style="margin-top:4px">* сколько продавать в месяц, чтобы прибыль осталась как сейчас при ${NF0.format(pm)} шт</div>
+      <button type="button" class="witm press" id="wiMore">${WIALL ? "Свернуть ⌃" : "Ещё: ±15, 20, 30% ⌄"}</button>
+      <div class="note" style="margin-top:4px">Нажмите строку — цена встанет в ползунок. * сколько продавать в месяц, чтобы прибыль осталась как сейчас при ${NF0.format(pm)} шт</div>
     </div>
     <div><div class="h">Та же цена по схемам ${m.short}</div>
       <table class="t" id="schTab"><thead><tr><th></th><th>Расходы ${m.short}</th><th>Прибыль/шт</th><th>Маржа</th><th>Цена под ${NF1.format(t * 100)}%</th></tr></thead><tbody>${schRows}</tbody></table>
@@ -2661,6 +2679,8 @@ function render() {
     $("#wiBuy").innerHTML = frow || sp > 0 ? buyerBlock(S.mp, frow, r.P, x.P, sp > 0 ? sp : null) : "";
   };
   upd(r.P0);
+  $("#wiMore").onclick = () => { WIALL = WIALL ? 0 : 1; LS.set("wiAll", WIALL); $("#wiTab").classList.toggle("all", !!WIALL); $("#wiMore").textContent = WIALL ? "Свернуть ⌃" : "Ещё: ±15, 20, 30% ⌄"; };
+  $("#wiTab").onclick = e => { const tr = e.target.closest && e.target.closest("tr[data-wp]"); if (!tr) return; const v = +tr.dataset.wp; $("#wiR").value = v; $("#wiP").value = inField(v); keepScroll(() => upd(v)); };
   $("#wiR").oninput = e => { $("#wiP").value = e.target.value; keepScroll(() => upd(num(e.target.value))); };
   $("#wiP").oninput = e => { const v = num(e.target.value); if (v > 0) { $("#wiR").value = v; keepScroll(() => upd(v)); } };
 
@@ -3599,6 +3619,18 @@ function kcSig(mp, row) {             /* почему топов нет — си
   if (k && k.no) return "топ не добавлен в «Конкуренты»" + (k.wait ? ` — ждут решения ${k.wait}` : "");
   return "товара нет в «Конкурентах»";
 }
+/* 27.12 Андрей в «К» (кадр «Расчёт» ВБ, обвёл «топов нет — «Конкуренты» пока только для Ozon»): «надо ссылку в конкуренты и статус как в рекламе» —
+   кнопка «🥊 Конкуренты ● выбраны N ↗» на всех площадках, как в «Рекламе» (row.ks — reklama_wb\konk_st.py через konk.add_ks: [s, взято, ждут, sku, подобрано]):
+   выбраны — зелёная точка; не выбраны / ждут N / подбираю — жёлтая; товара нет — серая. Ведёт в этот товар «Конкурентов» своей площадки */
+function konkPill(mp, row) {
+  const k = row && row.ks, m = mp === "ozon" ? "oz" : mp, sku = (k && k[3]) || (row && (mp === "wb" ? row.nm : row.sku)) || "";
+  const st = !k ? null : k[0] === 2 ? ["g", "выбраны " + k[1]] : k[0] === 1 ? ["w", k[2] ? "ждут " + k[2] : !k[4] ? "подбираю" : "не выбраны"] : ["n", "товара нет"];
+  const ttl = !st ? "Открыть «Конкуренты»" : st[0] === "g" ? `В «Конкурентах» выбрано конкурентов: ${k[1]}` + (k[2] ? `, ждут решения ещё ${k[2]}` : "")
+    : st[0] === "w" ? (k[2] ? `Конкуренты не выбраны: ждут решения ${k[2]}` : !k[4] ? "Товар в «Конкурентах», конкурентов ещё подбираю" : "Товар в «Конкурентах», конкуренты не выбраны")
+    : "Товара в «Конкурентах» пока нет — появится сам после остатка, закупки или новой карточки";
+  const href = KURL + (sku ? "#sku=" + encodeURIComponent(sku) + "&mp=" + m + (row && row.a ? "&a=" + encodeURIComponent(row.a) : "") : "");
+  return `<div class="kpw"><a class="kpill press${st ? " " + st[0] : ""}" href="${esc(href)}" title="${esc(ttl)}">🥊 Конкуренты${st ? `<i aria-hidden="true"></i>${st[1]}` : ""} ↗</a></div>`;
+}
 const sppOf = row => (row && row.spp != null && row.spp < 0.95 ? num(row.spp) : null);
 const sppNow = row => { const s = sppOf(row); return s != null ? s : row && row.sh && row.sh.length ? row.sh[row.sh.length - 1][1] : null; };
 /* изменение СПП за n дней: последний день минус первый день с данными в тех же n днях — как первый и последний столбик гистограммы */
@@ -3672,8 +3704,8 @@ function buyerBlock(mp, row, base, price, spp, noChart) {
   if (mp === "ozon") for (let i = tops.length; i < 2; i++)
     t += `<button class="bt nok press" data-kgo><span>Топ ${i + 1}</span><b>не выбран</b><small>${wait ? `ждут решения ${wait}<br>` : ""}нажмите — как выбрать</small></button>`;
   const k0 = tops.find(k => k.d);
-  const foot = sig && mp !== "ozon" ? `<div class="sig">⚠ ${esc(sig)}</div>`
-    : k0 ? `<div class="note">Топы — витрина Ozon ${dTxt(k0.d)}${k0.tm ? " в " + k0.tm : ""}, цена «с другими банками», как у нас. Их СПП Ozon не показывает — сравниваем цену покупателя.</div>` : "";
+  const foot = (row ? konkPill(mp, row) : "") + (mp !== "ozon" ? ""
+    : k0 ? `<div class="note">Топы — витрина Ozon ${dTxt(k0.d)}${k0.tm ? " в " + k0.tm : ""}, цена «с другими банками», как у нас. Их СПП Ozon не показывает — сравниваем цену покупателя.</div>` : "");
   // «не выбран» больше не уводит в «Конкуренты» с одного касания (Андрей 02.11: «на мобиле выкидывает в конкуренты») — сначала пояснение и явная кнопка
   const kgo = mp === "ozon" && tops.length < 2 ? `<div class="kgo hidden" data-kgobox>Топов выбирают в сервисе «Конкуренты»: там по этому товару список похожих с продажами — «Взять» или «Убрать».${wait ? ` Ждут решения: ${wait}.` : ""}<a href="${esc(kurl(row))}">Открыть «Конкуренты» на этом товаре ›</a></div>` : "";
   return `<div class="buyer"><div class="h">Цена для покупателя${moved && spp != null ? " <span>прогноз по нашему СПП</span>" : ""}</div><div class="btg">${t}</div>${kgo}${foot}${noChart ? "" : sppChart(row && row.sh, "mini")}</div>`;
