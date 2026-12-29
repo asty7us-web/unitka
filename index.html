@@ -2796,7 +2796,7 @@ function cenaRow() {
 }
 function cenaHtml(P) {
   const row = cenaRow(); if (!row) return "";
-  const wb = row.mp === "wb", na = CENA_MP[row.mp], st = (window.CENA_ST || {})[row.ck] || {}, now = num(row.now), tg = Math.round(P), kb = wb ? cenaKab(row.ip) : "";
+  const wb = row.mp === "wb", na = CENA_MP[row.mp], st = (window.CENA_ST || {})[row.ck] || {}, now = num(row.nowKab != null ? row.nowKab : row.now), tg = Math.round(P), kb = wb ? cenaKab(row.ip) : "";
   if (st.st === "wait") return `<div class="live" data-cena><svg class="ring" viewBox="0 0 26 26" aria-hidden="true"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg>
     <span class="lt"><b>Ставлю ${rub(st.tg)} на ${na}…</b><span class="st" data-cenast>${esc(st.msg || "")}</span></span></div>`;
   if (st.st === "ok") return `<div class="live ok" data-cena><span class="chk" aria-hidden="true">✓</span><span class="lt"><b>Цена ${rub(st.tg)} на ${na} стоит</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>OK</button></div>`;
@@ -2822,7 +2822,7 @@ async function cenaKlyuch() {
 const CENA_NH = ["https://ntfy.sh", "https://ntfy.envs.net", "https://ntfy.adminforge.de"];
 async function cenaGo() {
   const row = cenaRow(); if (!row) return;
-  const nm = row.ck, wb = row.mp === "wb", tg = Math.round(calc(S).P), now = num(row.now), kb = wb ? cenaKab(row.ip) : "";
+  const nm = row.ck, wb = row.mp === "wb", tg = Math.round(calc(S).P), now = num(row.nowKab != null ? row.nowKab : row.now), kb = wb ? cenaKab(row.ip) : "";
   window.CENA_ST = window.CENA_ST || {}; if ((window.CENA_ST[nm] || {}).st === "wait") return;
   let u; try { u = await cenaKlyuch(); } catch (e) { toast("Нет связи — проверьте интернет"); return; }
   if (!u) return;
