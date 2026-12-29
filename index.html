@@ -2707,7 +2707,7 @@ $("#mini").addEventListener("click", () => $("#res").scrollIntoView({ behavior: 
    Блок «Акции» — в карточке «Сводки» и в «Расчёте» под «Поставить»: плановая цена каждой акции, что будет при новой цене
    (останемся / выйдем / пройдём по цене), кнопка «Цена под акцию». У «Поставить» на ВБ — из каких акций выйдем и в какие пройдём. ═════════ */
 let AKD = null, AKIX = null;
-async function akLoad(key, salt) {
+async function akLoad(key, salt, dd) {
   try {
     const r = await fetch("akcii.enc.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
     const enc = await r.json(); if (enc.salt !== salt) return;
@@ -2716,11 +2716,29 @@ async function akLoad(key, salt) {
     ["ozon", "ym"].forEach(mp => { ix[mp] = {}; Object.values((d.mp || {})[mp] || {}).forEach(x => { ix[mp][canon(x.a)] = x; }); });
     Object.entries((d.mp || {}).wb || {}).forEach(([nm, x]) => { ix.wbA[canon(x.a) + "|" + (x.ip || "")] = nm; });
     AKD = d; AKIX = ix;
+    akFakt(dd); if (FACT && FACT !== dd) akFakt(FACT);
+    try { if (FACT) renderFactKeep(); } catch (e) {}
     try { if ($("#dOut")) keepScroll(paintDetail); } catch (e) {}
     try { if ($("#akBox")) { $("#akBox").innerHTML = akCalcHtml(calc(S).P); cenaPaint(); } } catch (e) {}
   } catch (e) {}
 }
 const akToday = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+/* 29.12 Бондарев в «К1» («мешочки на маркете в кабинете цена 697, тут по юнитке другая, пусть ставит фактическую цену, когда между товарами
+   переключаешься»): у 🟡 Маркета цена из кабинета — обычная (820), а товар в идущей акции продаётся по цене акции (697). Цена «сейчас»
+   (row.now — выбор товара, «Сводка», «СПП», «Поставить») = меньшая из обычной и цен идущих акций, где товар участвует; обычная — row.nowKab. */
+function akFakt(d) {
+  if (!AKIX || !AKIX.ym || !d || !d.mp || !d.mp.ym) return;
+  const today = akToday();
+  (d.mp.ym.rows || []).forEach(r => {
+    if (r.nowKab === undefined) { r.nowKab = num(r.now) || null; r.sppKab = r.spp; }
+    const x = AKIX.ym[canon(r.a)], L = ((x && x.ak) || []).filter(a => a.uch && num(a.ap) > 0 && (!a.s || a.s <= today) && (!a.e || a.e >= today));
+    const ap = L.length ? Math.min(...L.map(a => num(a.ap))) : 0;
+    r.now = ap && (!r.nowKab || ap < r.nowKab) ? ap : r.nowKab;
+    r.nowAk = ap && r.now === ap ? (L.find(a => num(a.ap) === ap) || {}).name || "акция" : null;
+    // скидка площадки — от цены в акции: покупатель платит столько же (витрина), меняется только база
+    r.spp = r.nowAk && num(r.vit) > 0 && num(r.vit) < r.now ? Math.round((1 - num(r.vit) / r.now) * 1e4) / 1e4 : r.sppKab;
+  });
+}
 const akDm = s => s ? s.slice(8, 10) + "." + s.slice(5, 7) : "";
 function akOf(mp, row) {
   if (!AKD || !row) return null;
@@ -2767,24 +2785,28 @@ function akSdvig(row, tg) {                       // ВБ: из каких ак�
   return { out: L.filter(a => a.uch && tg > num(a.plan)), inn: L.filter(a => !a.uch && tg <= num(a.plan)) };
 }
 const cenaKab = ip => (!ip ? "" : /топал/i.test(ip) ? "Каб 1" : /мамаев/i.test(ip) ? "Каб 2" : ip);
+/* 29.12 Бондарев в «К1» (снимок ЯМ: «почему нет кнопки обновить цену? просил добавить»): кнопка и для 🔵 Озона, и для 🟡 Маркета —
+   cena_storozh.py отдаёт цену сторожу «Рекламы» (ozpr / ympr), правило то же: вверх — ценой до скидки, вниз — скидкой */
+const CENA_MP = { wb: "ВБ", ozon: "Озоне", ym: "Маркете" };
 function cenaRow() {
-  const tr = S.tar; if (!tr || tr.mp !== "wb" || !FACT || !FACT.mp.wb || canon(tr.a) !== canon(S.name || "")) return null;
-  const k = canon(tr.a), L = (FACT.mp.wb.rows || []).filter(r => canon(r.a) === k && r.nm);
-  return (tr.ip != null ? L.find(r => (r.ip || "") === tr.ip) : null) || (L.length === 1 ? L[0] : null);
+  const tr = S.tar; if (!tr || !CENA_MP[tr.mp] || !FACT || !FACT.mp[tr.mp] || canon(tr.a) !== canon(S.name || "")) return null;
+  const k = canon(tr.a), wb = tr.mp === "wb", L = (FACT.mp[tr.mp].rows || []).filter(r => canon(r.a) === k && (!wb || r.nm));
+  const row = (tr.ip != null ? L.find(r => (r.ip || "") === tr.ip) : null) || (L.length === 1 || !wb ? L[0] : null);
+  return row ? Object.assign({}, row, { mp: tr.mp, ck: wb ? row.nm : tr.mp + "|" + k }) : null;
 }
 function cenaHtml(P) {
   const row = cenaRow(); if (!row) return "";
-  const st = (window.CENA_ST || {})[row.nm] || {}, now = num(row.now), tg = Math.round(P), kb = cenaKab(row.ip);
+  const wb = row.mp === "wb", na = CENA_MP[row.mp], st = (window.CENA_ST || {})[row.ck] || {}, now = num(row.now), tg = Math.round(P), kb = wb ? cenaKab(row.ip) : "";
   if (st.st === "wait") return `<div class="live" data-cena><svg class="ring" viewBox="0 0 26 26" aria-hidden="true"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg>
-    <span class="lt"><b>Ставлю ${rub(st.tg)} на ВБ…</b><span class="st" data-cenast>${esc(st.msg || "")}</span></span></div>`;
-  if (st.st === "ok") return `<div class="live ok" data-cena><span class="chk" aria-hidden="true">✓</span><span class="lt"><b>Цена ${rub(st.tg)} на ВБ стоит</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>OK</button></div>`;
+    <span class="lt"><b>Ставлю ${rub(st.tg)} на ${na}…</b><span class="st" data-cenast>${esc(st.msg || "")}</span></span></div>`;
+  if (st.st === "ok") return `<div class="live ok" data-cena><span class="chk" aria-hidden="true">✓</span><span class="lt"><b>Цена ${rub(st.tg)} на ${na} стоит</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>OK</button></div>`;
   if (st.st === "err") return `<div class="live bad" data-cena><span class="bang" aria-hidden="true">!</span><span class="lt"><b>Цену не поставил</b><span class="st">${esc(st.msg || "")}</span></span><button class="go" data-cenaok>Понятно</button></div>`;
   if (!(tg > 0)) return "";
-  if (now && Math.abs(now - tg) < 1) return `<div class="live" data-cena><span class="lt"><b>На ВБ сейчас ${rub(now)}</b><span class="st">Цена продажи в расчёте такая же — менять нечего</span></span></div>`;
-  const sd = akSdvig(row, tg), nmz = L => L.map(a => "«" + esc(a.name) + "» (плановая " + rub(a.plan) + ")").join(", ");
+  if (now && Math.abs(now - tg) < 1) return `<div class="live" data-cena><span class="lt"><b>На ${na} сейчас ${rub(now)}</b><span class="st">Цена продажи в расчёте такая же — менять нечего</span></span></div>`;
+  const sd = wb ? akSdvig(row, tg) : { out: [], inn: [] }, nmz = L => L.map(a => "«" + esc(a.name) + "» (плановая " + rub(a.plan) + ")").join(", ");
   const akw = (sd.out.length ? `<div class="warn" style="margin-top:6px">При ${rub(tg)} товар выйдет из ${sd.out.length > 1 ? "акций" : "акции"} ${nmz(sd.out)}.</div>` : "")
     + (sd.inn.length ? `<div class="note" style="margin-top:6px">При ${rub(tg)} цена проходит в ${sd.inn.length > 1 ? "акции" : "акцию"} ${nmz(sd.inn)}.</div>` : "");
-  return `<div class="live" data-cena><span class="lt"><b>Поставить ${rub(tg)} на ВБ${kb ? " · " + esc(kb) : ""}</b><span class="st">Сейчас ${now ? rub(now) : "—"}. Компьютер поменяет цену в кабинете, обновит нижнюю цену для автоакций и снимет карантин${kb === "Каб 2" ? " (в Каб 2 карантин — вручную)" : ""}</span></span><button class="go" data-cenago>Поставить</button></div>${akw}`;
+  return `<div class="live" data-cena><span class="lt"><b>Поставить ${rub(tg)} на ${na}${kb ? " · " + esc(kb) : ""}</b><span class="st">Сейчас ${now ? rub(now) : "—"}. ${wb ? `Компьютер поменяет цену в кабинете, обновит нижнюю цену для автоакций и снимет карантин${kb === "Каб 2" ? " (в Каб 2 карантин — вручную)" : ""}` : row.mp === "ozon" ? "Компьютер поменяет цену в кабинете Озона: вверх — ценой до скидки, вниз — скидкой. Мин. цену для акций опустит, если она выше новой" : "Компьютер поменяет цену на Маркете: вверх — зачёркнутой ценой, вниз — скидкой. Попадёт в карантин — выведет сам, если в «Рекламе» стоит «Сервис выводит»"}</span></span><button class="go" data-cenago>Поставить</button></div>${akw}`;
 }
 function cenaPaint() { const b = $("#cenaBox"); if (b) b.innerHTML = cenaHtml(calc(S).P); }
 function cenaMsg(nm, m) { const s = (window.CENA_ST || {})[nm]; if (!s || s.st !== "wait") return; s.msg = m; const el = $("#cenaBox [data-cenast]"); if (el) el.textContent = m; }
@@ -2800,12 +2822,12 @@ async function cenaKlyuch() {
 const CENA_NH = ["https://ntfy.sh", "https://ntfy.envs.net", "https://ntfy.adminforge.de"];
 async function cenaGo() {
   const row = cenaRow(); if (!row) return;
-  const nm = row.nm, tg = Math.round(calc(S).P), now = num(row.now), kb = cenaKab(row.ip);
+  const nm = row.ck, wb = row.mp === "wb", tg = Math.round(calc(S).P), now = num(row.now), kb = wb ? cenaKab(row.ip) : "";
   window.CENA_ST = window.CENA_ST || {}; if ((window.CENA_ST[nm] || {}).st === "wait") return;
   let u; try { u = await cenaKlyuch(); } catch (e) { toast("Нет связи — проверьте интернет"); return; }
   if (!u) return;
-  const sd = akSdvig(row, tg), akT = (sd.out.length ? "\nВыйдет из акции: " + sd.out.map(a => "«" + a.name + "»").join(", ") : "") + (sd.inn.length ? "\nПроходит по цене в акцию: " + sd.inn.map(a => "«" + a.name + "»").join(", ") : "");
-  if (!confirm(`Поставить на ВБ${kb ? " (" + kb + ")" : ""} «${row.a}»:\nбыло ${now ? rub(now) : "—"} → станет ${rub(tg)}?${akT}`)) return;
+  const sd = wb ? akSdvig(row, tg) : { out: [], inn: [] }, akT = (sd.out.length ? "\nВыйдет из акции: " + sd.out.map(a => "«" + a.name + "»").join(", ") : "") + (sd.inn.length ? "\nПроходит по цене в акцию: " + sd.inn.map(a => "«" + a.name + "»").join(", ") : "");
+  if (!confirm(`Поставить на ${CENA_MP[row.mp]}${kb ? " (" + kb + ")" : ""} «${row.a}»:\nбыло ${now ? rub(now) : "—"} → станет ${rub(tg)}?${akT}`)) return;
   const id = Math.random().toString(36).slice(2, 12), t0 = Date.now();
   window.CENA_ST[nm] = { st: "wait", tg, msg: "Отправляю команду компьютеру" }; cenaPaint();
   let done = false, es = null, poll = null;
@@ -2821,7 +2843,8 @@ async function cenaGo() {
   poll = setInterval(() => NH.forEach(h => fetch(h + "/" + u.res + "/json?poll=1&since=" + since).then(r => r.text()).then(t => t.split("\n").filter(Boolean).forEach(take)).catch(() => {})), 8000);
   const slow = setTimeout(() => cenaMsg(nm, "Жду компьютер — он заглядывает в команды раз в минуту"), 15000);
   const dead = setTimeout(() => { if (!done) fin("err", "Компьютер не ответил за 16 минут. Цена могла встать — проверьте в кабинете, повторно не нажимайте"); }, 16 * 60000);
-  const cmd = { k: "cena", id, ts: Date.now(), mp: "wb", ip: row.ip || "", a: row.a, nm, target: tg, was: now || null };
+  const cmd = { k: "cena", id, ts: Date.now(), mp: row.mp, ip: row.ip || "", a: row.a, nm: row.nm || null, target: tg, was: now || null };
+  if (row.mp === "ozon") { const x = akOf("ozon", row); cmd.aks = ((x && x.ak) || []).filter(a => a.uch && a.id).map(a => a.id).slice(0, 8); }   // как «Реклама»: акции товара перечитать после цены
   if (sd.out.length) { cmd.akout = sd.out.map(a => a.name).join(", ").slice(0, 120); if (sd.out.length === 1) cmd.akid = sd.out[0].id; }   // как «Реклама»: в журнал цены и сразу на сайт «Рекламы»
   else if (sd.inn.length) { cmd.akn = sd.inn.map(a => a.name).join(", ").slice(0, 120); if (sd.inn.length === 1) { cmd.ak = sd.inn[0].id; cmd.akid = sd.inn[0].id; } }
   const iv = crypto.getRandomValues(new Uint8Array(12)), key = await crypto.subtle.importKey("raw", b64u8(u.key), "AES-GCM", false, ["encrypt"]);
@@ -2835,7 +2858,7 @@ $("#res").addEventListener("click", e => {
   const aks = e.target.closest("[data-aksale]");
   if (aks) { const el = $("#pSale"); el.value = inField(num(aks.dataset.aksale)); onField(el); toast("Цена продажи " + rub(num(aks.dataset.aksale)) + " — под акцию"); return; }
   if (e.target.closest("[data-cenago]")) cenaGo();
-  else if (e.target.closest("[data-cenaok]")) { const row = cenaRow(); if (row && window.CENA_ST) delete window.CENA_ST[row.nm]; cenaPaint(); }
+  else if (e.target.closest("[data-cenaok]")) { const row = cenaRow(); if (row && window.CENA_ST) delete window.CENA_ST[row.ck]; cenaPaint(); }
 });
 
 /* ═════════ кнопки расчёта ═════════ */
@@ -3182,8 +3205,9 @@ async function loadFact(pass) {
     LS.set("pass", pass);
     try { const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key)); let bin = ""; raw.forEach(x => bin += String.fromCharCode(x)); LS.set("kc", { salt: enc.salt, k: btoa(bin) }); } catch (e) {}
   }
-  akLoad(key, enc.salt);             // акции товаров (akcii.enc.json, тот же ключ) — подгружаются следом, не задерживая «Сводку»
-  return liveApply(JSON.parse(new TextDecoder().decode(plain)));
+  const dd = liveApply(JSON.parse(new TextDecoder().decode(plain)));
+  akLoad(key, enc.salt, dd);         // акции товаров (akcii.enc.json, тот же ключ) — подгружаются следом, не задерживая «Сводку»; ЯМ: цена в акции → row.now
+  return dd;
 }
 async function openFact(pass) {
   $("#lockMsg").textContent = pass ? "Открываю…" : "";
@@ -3839,7 +3863,10 @@ function renderSpp() {
 let LIVE = {};                               // ключ товара → {st: wait|ok|err, msg, t0, was, flash}
 const LIVEKEY = (mp, row) => mp + "|" + (row.ip || "") + "|" + row.a;
 const hm = iso => new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" });
-function liveRow(row, v) { row.spp = v.spp; row.vit = v.vit; if (v.now) row.now = v.now; row.liveAt = v.at; }
+function liveRow(row, v) {
+  row.spp = v.spp; row.vit = v.vit; row.liveAt = v.at;
+  if (v.now) { row.now = v.now; if (row.nowKab !== undefined) { row.nowKab = v.now; row.sppKab = v.spp; akFakt({ mp: { ym: { rows: [row] } } }); } }   // ЯМ: цена в акции поверх обычной
+}
 function liveApply(d) {
   try {
     const keep = LS.get("sppLive", {}), up = Date.parse(d.updated || 0) || 0, out = {};
@@ -4097,7 +4124,7 @@ function pkList() {
     return `<button type="button" role="option" class="pki${on ? " cur" : ""}${i === PKB ? " kb" : ""}" data-pk="${i}">
       <span class="n">${mpTag(o.mp)}${hl(o.r.a, F.w)}${on ? '<span class="now">сейчас</span>' : ""}</span>
       <span class="r ${o.n ? tone(o.n.margin, t) : ""}">${o.n ? pct(o.n.margin) : ""}</span>
-      <span class="s">${o.now ? "наша до СПП " + rub(o.now) : "цены нет"} · ${soldTxt(o.r, o.x)}${cab(o.mp, o.r.ip) ? " · " + cab(o.mp, o.r.ip) : ""}</span></button>`; }).join("") + pkOwn()
+      <span class="s">${o.now ? "наша до СПП " + rub(o.now) + (o.r.nowAk ? " в акции" : "") : "цены нет"} · ${soldTxt(o.r, o.x)}${cab(o.mp, o.r.ip) ? " · " + cab(o.mp, o.r.ip) : ""}</span></button>`; }).join("") + pkOwn()
     : `<div class="empty">Такого товара нет в панелях${PK.f !== "all" ? '<br><button type="button" class="btn sm" data-pkf="all">Искать на всех площадках</button>' : ""}</div>` + pkOwn();
 }
 function pkPick(i) {
